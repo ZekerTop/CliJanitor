@@ -1,0 +1,12 @@
+release/
+build/
+dist/
+
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+*.pyd
+
+.DS_Store
+Thumbs.db

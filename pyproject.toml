@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "clijanitor"
+version = "1.0.0"
+description = "Unified local AI CLI conversation cleaner for Claude Code, Codex, and Gemini"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "CliJanitor Team" }]
+dependencies = [
+  "typer>=0.12.3",
+  "rich>=13.7.1",
+  "pydantic>=2.8.2",
+  "send2trash>=1.8.3",
+  "tomli-w>=1.0.0",
+  "flet==0.80.5",
+  "flet-desktop==0.80.5; platform_system == 'Windows'",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3.2",
+  "pyfakefs>=5.6.0",
+]
+
+[project.scripts]
+clijanitor = "clijanitor.main:run"
+clijanitor-gui = "clijanitor.gui:run"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

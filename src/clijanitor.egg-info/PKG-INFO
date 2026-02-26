@@ -1,0 +1,70 @@
+Metadata-Version: 2.4
+Name: clijanitor
+Version: 0.1.0
+Summary: Unified local AI CLI conversation cleaner for Claude Code, Codex, and Gemini
+Author: CliJanitor Team
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+Requires-Dist: typer>=0.12.3
+Requires-Dist: rich>=13.7.1
+Requires-Dist: pydantic>=2.8.2
+Requires-Dist: send2trash>=1.8.3
+Requires-Dist: tomli-w>=1.0.0
+Requires-Dist: flet==0.80.5
+Requires-Dist: flet-desktop==0.80.5; platform_system == "Windows"
+Provides-Extra: dev
+Requires-Dist: pytest>=8.3.2; extra == "dev"
+Requires-Dist: pyfakefs>=5.6.0; extra == "dev"
+
+# CliJanitor
+
+A minimal but polished cleaner for local AI CLI conversations across:
+
+- Claude Code
+- Codex
+- Gemini
+
+## Quick Start
+
+```bash
+pip install -e .
+clijanitor doctor
+clijanitor list
+```
+
+## Window UI (Desktop)
+
+```bash
+clijanitor gui
+# or
+clijanitor-gui
+```
+
+The desktop GUI includes:
+
+- Provider and date/size filters
+- Selectable session cards
+- Dry-run and permanent-delete modes
+- Delete confirmation and action logging
+
+## CLI Commands
+
+- `clijanitor doctor` Check provider roots and config health.
+- `clijanitor scan` Scan all sessions and print summary metrics.
+- `clijanitor list` List sessions with filters.
+- `clijanitor show <session_id>` Show one session detail.
+- `clijanitor delete <session_ids...>` Delete by ids.
+- `clijanitor delete --provider codex --before 2026-01-01 --dry-run` Query delete preview.
+- `clijanitor gui` Launch desktop window UI.
+
+## Safety Model
+
+- Default deletion mode sends files to recycle bin.
+- Use `--purge` for permanent delete.
+- Use `--dry-run` to preview.
+
+## Config
+
+First run auto-generates `%USERPROFILE%/.clijanitor/config.toml`.
+
+You can edit provider roots if your tools store data in non-default paths.

@@ -1,0 +1,3 @@
+[console_scripts]
+clijanitor = clijanitor.main:run
+clijanitor-gui = clijanitor.gui:run
