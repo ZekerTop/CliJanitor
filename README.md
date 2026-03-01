@@ -1,6 +1,8 @@
-﻿# CliJanitor (v1.0.0)
+﻿<div align="center">
 
-<div align="center">
+<img width="128" src="https://github.com/ZekerTop/CliJanitor/blob/main/assets/clijanitor.ico">
+
+# CliJanitor (v1.0.0)
 
 [![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](#)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
@@ -94,9 +96,6 @@ clijanitor gui
 ### Interface Preview
 
 ![GUI Overview](docs/screenshots/gui-overview.png)
-![Session List](docs/screenshots/session-list.png)
-![Session Detail](docs/screenshots/session-detail.png)
-![Delete Mode](docs/screenshots/delete-mode.png)
 
 ## CLI Usage
 
