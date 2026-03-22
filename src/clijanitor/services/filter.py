@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from ..models import ProviderName, SessionRecord
+from ..models import ArchiveScope, ProviderName, SessionRecord
 
 
 def filter_sessions(
@@ -13,12 +13,17 @@ def filter_sessions(
     after: date | None = None,
     min_size: int | None = None,
     max_size: int | None = None,
+    archive_scope: ArchiveScope = ArchiveScope.ACTIVE,
 ) -> list[SessionRecord]:
     keyword_norm = keyword.lower().strip() if keyword else None
 
     filtered: list[SessionRecord] = []
     for session in sessions:
         if providers and session.provider not in providers:
+            continue
+        if archive_scope == ArchiveScope.ACTIVE and session.is_archived:
+            continue
+        if archive_scope == ArchiveScope.ARCHIVED and not session.is_archived:
             continue
 
         if keyword_norm:

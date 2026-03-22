@@ -37,6 +37,12 @@ def _is_excluded(path: Path, root: Path, exclude_globs: list[str]) -> bool:
     return False
 
 
+def _is_archived_session(provider: ProviderName, file_path: Path) -> bool:
+    if provider != ProviderName.CODEX:
+        return False
+    return any(part.casefold() == "archived_sessions" for part in file_path.parts)
+
+
 def _build_record(provider: ProviderName, root: Path, file_path: Path, size_bytes: int, mtime: float) -> SessionRecord:
     relative = relative_or_absolute(file_path, root)
     display_title = file_path.stem.strip() or relative
@@ -49,6 +55,7 @@ def _build_record(provider: ProviderName, root: Path, file_path: Path, size_byte
         title=display_title,
         size_bytes=size_bytes,
         modified_at=datetime.fromtimestamp(mtime, tz=timezone.utc),
+        is_archived=_is_archived_session(provider, file_path),
     )
 
 

@@ -11,6 +11,7 @@ def defaults() -> ProviderDefaults:
     return ProviderDefaults(
         roots=[
             home / ".codex" / "sessions",
+            home / ".codex" / "archived_sessions",
             home / ".codex" / "history",
             home / ".config" / "codex" / "sessions",
         ],

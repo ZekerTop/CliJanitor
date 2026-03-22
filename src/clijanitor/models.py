@@ -13,6 +13,12 @@ class ProviderName(str, Enum):
     GEMINI = "gemini"
 
 
+class ArchiveScope(str, Enum):
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+    ALL = "all"
+
+
 class SessionRecord(BaseModel):
     id: str
     provider: ProviderName
@@ -21,8 +27,9 @@ class SessionRecord(BaseModel):
     title: str
     size_bytes: int = Field(ge=0)
     modified_at: datetime
+    is_archived: bool = False
 
-    def to_json_dict(self) -> dict[str, str | int]:
+    def to_json_dict(self) -> dict[str, str | int | bool]:
         return {
             "id": self.id,
             "provider": self.provider.value,
@@ -31,4 +38,5 @@ class SessionRecord(BaseModel):
             "title": self.title,
             "size_bytes": self.size_bytes,
             "modified_at": self.modified_at.isoformat(),
+            "is_archived": self.is_archived,
         }

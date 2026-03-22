@@ -29,3 +29,4 @@ src/clijanitor/utils/paths.py
 src/clijanitor/utils/timefmt.py
 tests/test_deleter.py
 tests/test_filter.py
+tests/test_scanner.py

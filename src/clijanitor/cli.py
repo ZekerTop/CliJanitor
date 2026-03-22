@@ -6,7 +6,7 @@ import json
 import typer
 
 from .config import load_or_init_config, log_path
-from .models import ProviderName, SessionRecord
+from .models import ArchiveScope, ProviderName, SessionRecord
 from .services import append_delete_log, delete_sessions, filter_sessions, scan_sessions
 from .ui import (
     get_console,
@@ -120,6 +120,7 @@ def list_sessions(
     after: str | None = typer.Option(None, "--after", help="Only sessions newer than date."),
     min_size: int | None = typer.Option(None, "--min-size", help="Minimum bytes."),
     max_size: int | None = typer.Option(None, "--max-size", help="Maximum bytes."),
+    archive_scope: ArchiveScope = typer.Option(ArchiveScope.ACTIVE, "--archive-scope", help="active, archived, or all."),
     limit: int = typer.Option(200, "--limit", min=1, help="Result limit on screen."),
 ) -> None:
     """List sessions with filters."""
@@ -140,6 +141,7 @@ def list_sessions(
         after=after_date,
         min_size=min_size,
         max_size=max_size,
+        archive_scope=archive_scope,
     )
 
     console.print(f"[label]Matched:[/label] [ok]{len(filtered)}[/ok]")
@@ -168,6 +170,7 @@ def delete(
     after: str | None = typer.Option(None, "--after", help="Delete sessions newer than date."),
     min_size: int | None = typer.Option(None, "--min-size", help="Minimum bytes."),
     max_size: int | None = typer.Option(None, "--max-size", help="Maximum bytes."),
+    archive_scope: ArchiveScope = typer.Option(ArchiveScope.ACTIVE, "--archive-scope", help="active, archived, or all."),
     all_sessions: bool = typer.Option(False, "--all", help="Allow delete all matched sessions."),
     purge: bool = typer.Option(False, "--purge", help="Permanently delete instead of recycle bin."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Preview only; no deletion."),
@@ -210,6 +213,7 @@ def delete(
             after=after_date,
             min_size=min_size,
             max_size=max_size,
+            archive_scope=archive_scope,
         )
 
         if not targets:

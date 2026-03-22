@@ -88,8 +88,8 @@ def _from_raw(raw: dict, config_path: Path) -> AppConfig:
         roots_raw = section.get("roots", [str(r) for r in defaults.roots])
         roots = [Path(item).expanduser() for item in roots_raw]
 
-        # Keep backward compatibility for existing configs when Gemini defaults gain new roots.
-        if provider_name == ProviderName.GEMINI:
+        # Keep backward compatibility when provider defaults gain new roots.
+        if provider_name in {ProviderName.GEMINI, ProviderName.CODEX}:
             existing = {root.as_posix().casefold() for root in roots}
             for default_root in defaults.roots:
                 expanded = default_root.expanduser()

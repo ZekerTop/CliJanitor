@@ -17,7 +17,7 @@ import flet as ft
 try:
     from . import __version__ as APP_VERSION
     from .config import AppConfig, load_or_init_config, log_path
-    from .models import ProviderName, SessionRecord
+    from .models import ArchiveScope, ProviderName, SessionRecord
     from .services import append_delete_log, delete_sessions, filter_sessions, scan_sessions
     from .services.scanner import ScanStats
     from .utils.paths import human_size, shorten_middle
@@ -31,7 +31,7 @@ except ImportError:
 
     from clijanitor import __version__ as APP_VERSION
     from clijanitor.config import AppConfig, load_or_init_config, log_path
-    from clijanitor.models import ProviderName, SessionRecord
+    from clijanitor.models import ArchiveScope, ProviderName, SessionRecord
     from clijanitor.services import append_delete_log, delete_sessions, filter_sessions, scan_sessions
     from clijanitor.services.scanner import ScanStats
     from clijanitor.utils.paths import human_size, shorten_middle
@@ -154,12 +154,16 @@ class JanitorDesktop:
         self.scan_stats = ScanStats()
         self.session_lookup: dict[str, SessionRecord] = {}
         self.selected_ids: set[str] = set()
+        self.visible_session_cards: dict[str, ft.Container] = {}
+        self.visible_session_checkboxes: dict[str, ft.Checkbox] = {}
         self.session_summaries: dict[str, str] = {}
         self.session_previews: dict[str, str] = {}
         self.session_stats: dict[str, SessionStats] = {}
         self.custom_descriptions = self._load_custom_descriptions()
         self.current_detail_session_id: str | None = None
         self.detail_original_summary = ""
+        self.archive_scope = ArchiveScope.ACTIVE
+        self.pending_delete_ids: tuple[str, ...] = ()
 
         self.current_page = 0
         self.scan_in_progress = False
@@ -354,6 +358,8 @@ class JanitorDesktop:
             on_blur=self._on_apply,
             on_submit=self._on_apply,
         )
+        self.archive_scope_row = ft.Row(spacing=6, vertical_alignment=ft.CrossAxisAlignment.CENTER)
+        self._refresh_archive_scope_controls()
 
         self.dry_run_switch = ft.Switch(label="Dry-run", value=True, active_color="#1B7A4E")
         self.purge_switch = ft.Switch(label="Permanent delete", value=False, active_color="#C95A1A")
@@ -365,6 +371,8 @@ class JanitorDesktop:
         )
 
         self.metric_total = ft.Text("0", size=30, weight=ft.FontWeight.W_700, color="#132238", font_family="Segoe UI")
+        self.metric_active = ft.Text("0", size=30, weight=ft.FontWeight.W_700, color="#132238", font_family="Segoe UI")
+        self.metric_archived = ft.Text("0", size=30, weight=ft.FontWeight.W_700, color="#132238", font_family="Segoe UI")
         self.metric_filtered = ft.Text("0", size=30, weight=ft.FontWeight.W_700, color="#132238", font_family="Segoe UI")
         self.metric_selected = ft.Text("0", size=30, weight=ft.FontWeight.W_700, color="#132238", font_family="Segoe UI")
         self.metric_size = ft.Text("0B", size=30, weight=ft.FontWeight.W_700, color="#132238", font_family="Segoe UI")
@@ -394,7 +402,7 @@ class JanitorDesktop:
             text_size=12,
             enable_interactive_selection=True,
         )
-        self.page_text = ft.Text("Page 1/1", size=11, color="#5A6C7F", selectable=True)
+        self.page_text = ft.Text("1/1 | 0", size=11, color="#5A6C7F", selectable=True)
         self.prev_page_button = ft.OutlinedButton(
             "Prev",
             on_click=self._on_prev_page,
@@ -516,6 +524,34 @@ class JanitorDesktop:
                 ),
             ),
         )
+        self.delete_confirm_text = ft.Text("", size=13)
+        self.delete_confirm_dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Confirm Delete", font_family="Segoe UI", weight=ft.FontWeight.W_600),
+            content=self.delete_confirm_text,
+            actions=[
+                ft.TextButton(
+                    "Cancel",
+                    style=ft.ButtonStyle(
+                        color="#35516C",
+                        bgcolor=self.button_bg_text_soft,
+                        overlay_color=self.button_overlay_soft,
+                    ),
+                    on_click=self._on_delete_dialog_cancel,
+                ),
+                ft.FilledButton(
+                    "Delete",
+                    style=ft.ButtonStyle(
+                        bgcolor=self.button_bg_warning,
+                        color="#FFFFFF",
+                        overlay_color=self.button_overlay_solid,
+                    ),
+                    on_click=self._on_delete_dialog_confirm,
+                ),
+            ],
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+        self.delete_button: ft.FilledButton | None = None
         self.rescan_button: ft.FilledButton | None = None
         self.metrics_container = ft.Container()
         self.metrics_toggle_button: ft.OutlinedButton | None = None
@@ -538,10 +574,10 @@ class JanitorDesktop:
         self.page.spacing = 0
         self.page.scroll = ft.ScrollMode.HIDDEN
         self.page.theme_mode = ft.ThemeMode.LIGHT
-        self.page.window.width = 1520
-        self.page.window.height = 940
-        self.page.window.min_width = 1160
-        self.page.window.min_height = 760
+        self.page.window.width = 1660
+        self.page.window.height = 980
+        self.page.window.min_width = 1360
+        self.page.window.min_height = 820
 
         self.page.theme = ft.Theme(font_family="Segoe UI", color_scheme_seed=self.accent)
         icon_path = _resolve_window_icon()
@@ -733,6 +769,19 @@ class JanitorDesktop:
         )
 
     def _build_filters_panel(self) -> ft.Control:
+        self.delete_button = ft.FilledButton(
+            "Delete Selected",
+            on_click=self._on_delete_request,
+            disabled=True,
+            style=ft.ButtonStyle(
+                shape=ft.RoundedRectangleBorder(radius=11),
+                bgcolor=self.button_bg_warning,
+                overlay_color=self.button_overlay_solid,
+                color="#FFFFFF",
+                padding=ft.padding.symmetric(vertical=12),
+            ),
+        )
+
         controls = ft.Column(
             [
                 ft.Text("Filters", size=21, weight=ft.FontWeight.W_600, color="#132238", font_family="Segoe UI"),
@@ -785,17 +834,7 @@ class JanitorDesktop:
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
                 self.purge_switch,
-                ft.FilledButton(
-                    "Delete Selected",
-                    on_click=self._on_delete_request,
-                    style=ft.ButtonStyle(
-                        shape=ft.RoundedRectangleBorder(radius=11),
-                        bgcolor=self.button_bg_warning,
-                        overlay_color=self.button_overlay_solid,
-                        color="#FFFFFF",
-                        padding=ft.padding.symmetric(vertical=12),
-                    ),
-                ),
+                self.delete_button,
                 ft.Text(
                     f"Config: {self.config.config_path}",
                     size=11,
@@ -821,11 +860,13 @@ class JanitorDesktop:
     def _build_main_panel(self) -> ft.Control:
         cards = ft.ResponsiveRow(
             controls=[
-                ft.Container(content=self._metric_card("Total", self.metric_total), col={"sm": 6, "md": 4, "xl": 4}),
-                ft.Container(content=self._metric_card("Filtered", self.metric_filtered), col={"sm": 6, "md": 4, "xl": 4}),
-                ft.Container(content=self._metric_card("Selected", self.metric_selected), col={"sm": 6, "md": 4, "xl": 4}),
-                ft.Container(content=self._metric_card("Filtered Size", self.metric_size), col={"sm": 6, "md": 6, "xl": 6}),
-                ft.Container(content=self._metric_card("Roots", self.metric_roots), col={"sm": 6, "md": 6, "xl": 6}),
+                ft.Container(content=self._metric_card("Total", self.metric_total), col={"sm": 6, "md": 4, "xl": 3}),
+                ft.Container(content=self._metric_card("Active", self.metric_active), col={"sm": 6, "md": 4, "xl": 3}),
+                ft.Container(content=self._metric_card("Archived", self.metric_archived), col={"sm": 6, "md": 4, "xl": 3}),
+                ft.Container(content=self._metric_card("Filtered", self.metric_filtered), col={"sm": 6, "md": 4, "xl": 3}),
+                ft.Container(content=self._metric_card("Selected", self.metric_selected), col={"sm": 6, "md": 6, "xl": 4}),
+                ft.Container(content=self._metric_card("Filtered Size", self.metric_size), col={"sm": 6, "md": 6, "xl": 4}),
+                ft.Container(content=self._metric_card("Roots", self.metric_roots), col={"sm": 12, "md": 12, "xl": 4}),
             ],
             run_spacing=10,
             spacing=10,
@@ -852,50 +893,81 @@ class JanitorDesktop:
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
 
-        session_header = ft.Row(
-            [
-                ft.Text("Sessions", size=21, weight=ft.FontWeight.W_600, color="#132238", font_family="Segoe UI"),
-                ft.Column(
-                    [
-                        ft.Row(
-                            [
-                                ft.OutlinedButton(
-                                    "Select All",
-                                    on_click=self._on_select_all,
-                                    style=ft.ButtonStyle(
-                                        shape=ft.RoundedRectangleBorder(radius=10),
-                                        side=ft.BorderSide(1, "#CCD8E4"),
-                                        color="#35516C",
-                                        bgcolor=self.button_bg_soft,
-                                        overlay_color=self.button_overlay_soft,
-                                    ),
-                                ),
-                                ft.OutlinedButton(
-                                    "Select All Filtered",
-                                    on_click=self._on_select_all_filtered,
-                                    style=ft.ButtonStyle(
-                                        shape=ft.RoundedRectangleBorder(radius=10),
-                                        side=ft.BorderSide(1, "#CCD8E4"),
-                                        color="#35516C",
-                                        bgcolor=self.button_bg_soft,
-                                        overlay_color=self.button_overlay_soft,
-                                    ),
-                                ),
-                                ft.OutlinedButton(
-                                    "Clear Selection",
-                                    on_click=self._on_clear_selection,
-                                    style=ft.ButtonStyle(
-                                        shape=ft.RoundedRectangleBorder(radius=10),
-                                        side=ft.BorderSide(1, "#CCD8E4"),
-                                        color="#35516C",
-                                        bgcolor=self.button_bg_soft,
-                                        overlay_color=self.button_overlay_soft,
-                                    ),
-                                ),
-                            ],
-                            spacing=8,
-                            alignment=ft.MainAxisAlignment.END,
+        selection_toolbar = ft.Container(
+            padding=ft.padding.symmetric(horizontal=12, vertical=10),
+            border_radius=14,
+            bgcolor="#F8FBFD",
+            border=ft.border.all(1, "#D8E2EA"),
+            content=ft.Row(
+                [
+                    ft.Text("Selection", size=11, weight=ft.FontWeight.W_600, color="#5D738B"),
+                    ft.OutlinedButton(
+                        "All",
+                        tooltip="Select all sessions",
+                        on_click=self._on_select_all,
+                        style=ft.ButtonStyle(
+                            shape=ft.RoundedRectangleBorder(radius=10),
+                            side=ft.BorderSide(1, "#CCD8E4"),
+                            color="#35516C",
+                            bgcolor=self.button_bg_soft,
+                            overlay_color=self.button_overlay_soft,
                         ),
+                    ),
+                    ft.OutlinedButton(
+                        "Visible",
+                        tooltip="Select all visible sessions",
+                        on_click=self._on_select_all_filtered,
+                        style=ft.ButtonStyle(
+                            shape=ft.RoundedRectangleBorder(radius=10),
+                            side=ft.BorderSide(1, "#CCD8E4"),
+                            color="#35516C",
+                            bgcolor=self.button_bg_soft,
+                            overlay_color=self.button_overlay_soft,
+                        ),
+                    ),
+                    ft.OutlinedButton(
+                        "Skip Archived",
+                        tooltip="Remove archived sessions from current selection",
+                        on_click=self._on_exclude_archived_selection,
+                        style=ft.ButtonStyle(
+                            shape=ft.RoundedRectangleBorder(radius=10),
+                            side=ft.BorderSide(1, "#E1C99E"),
+                            color="#8A5A14",
+                            bgcolor="#FFF6EA",
+                            overlay_color=self.button_overlay_soft,
+                        ),
+                    ),
+                    ft.OutlinedButton(
+                        "Clear",
+                        tooltip="Clear current selection",
+                        on_click=self._on_clear_selection,
+                        style=ft.ButtonStyle(
+                            shape=ft.RoundedRectangleBorder(radius=10),
+                            side=ft.BorderSide(1, "#CCD8E4"),
+                            color="#35516C",
+                            bgcolor=self.button_bg_soft,
+                            overlay_color=self.button_overlay_soft,
+                        ),
+                    ),
+                ],
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+        )
+
+        session_header = ft.Column(
+            [
+                ft.Row(
+                    [
+                        ft.Column(
+                            [
+                                ft.Text("Sessions", size=21, weight=ft.FontWeight.W_600, color="#132238", font_family="Segoe UI"),
+                                self.archive_scope_row,
+                            ],
+                            spacing=6,
+                            tight=True,
+                        ),
+                        ft.Container(expand=True),
                         ft.Row(
                             [self.prev_page_button, self.page_text, self.next_page_button],
                             spacing=8,
@@ -903,12 +975,13 @@ class JanitorDesktop:
                             vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         ),
                     ],
-                    spacing=6,
-                    horizontal_alignment=ft.CrossAxisAlignment.END,
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    vertical_alignment=ft.CrossAxisAlignment.START,
                 ),
+                selection_toolbar,
             ],
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            vertical_alignment=ft.CrossAxisAlignment.START,
+            spacing=10,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         )
 
         sessions_container = ft.Container(
@@ -2649,6 +2722,43 @@ class JanitorDesktop:
         except ValueError:
             return set()
 
+    def _refresh_archive_scope_controls(self) -> None:
+        options = [
+            (ArchiveScope.ACTIVE, "Active"),
+            (ArchiveScope.ARCHIVED, "Archived"),
+            (ArchiveScope.ALL, "All"),
+        ]
+        controls: list[ft.Control] = []
+        for scope, label in options:
+            selected = self.archive_scope == scope
+            style = ft.ButtonStyle(
+                shape=ft.RoundedRectangleBorder(radius=999),
+                side=ft.BorderSide(1, self.accent if selected else "#CCD8E4"),
+                color="#FFFFFF" if selected else "#35516C",
+                bgcolor=self.button_bg_accent if selected else self.button_bg_soft,
+                overlay_color=self.button_overlay_solid if selected else self.button_overlay_soft,
+                padding=ft.padding.symmetric(horizontal=14, vertical=10),
+            )
+            controls.append(
+                ft.OutlinedButton(
+                    label,
+                    on_click=lambda e, s=scope: self._on_archive_scope_select(s),
+                    style=style,
+                )
+            )
+        self.archive_scope_row.controls = controls
+
+    def _selected_archive_scope(self) -> ArchiveScope:
+        return self.archive_scope
+
+    def _on_archive_scope_select(self, scope: ArchiveScope) -> None:
+        if self.archive_scope == scope:
+            return
+        self.archive_scope = scope
+        self._refresh_archive_scope_controls()
+        self.current_page = 0
+        self._apply_filters()
+
     def _toggle_loading(self, visible: bool, message: str | None = None) -> None:
         self.loading_overlay.visible = visible
 
@@ -2658,6 +2768,7 @@ class JanitorDesktop:
         if visible:
             self.status_text.value = message or "Scanning..."
 
+        self._refresh_delete_button_state()
         self.page.update()
 
 
@@ -2754,6 +2865,7 @@ class JanitorDesktop:
             return
 
         keyword = (self.keyword_input.value or "").strip() or None
+        archive_scope = self._selected_archive_scope()
 
         self.filtered_sessions = filter_sessions(
             self.all_sessions,
@@ -2761,6 +2873,7 @@ class JanitorDesktop:
             keyword=None,
             before=before_date,
             after=after_date,
+            archive_scope=archive_scope,
         )
         if keyword:
             keyword_norm = keyword.casefold()
@@ -2814,8 +2927,21 @@ class JanitorDesktop:
             reverse=True,
         )
 
+    def _selected_session_count(self) -> int:
+        return sum(1 for sid in self.selected_ids if sid in self.session_lookup)
+
+    def _selected_archived_count(self) -> int:
+        return sum(1 for sid in self.selected_ids if sid in self.session_lookup and self.session_lookup[sid].is_archived)
+
+    def _refresh_delete_button_state(self) -> None:
+        if self.delete_button is None:
+            return
+        self.delete_button.disabled = self.loading_overlay.visible or self._selected_session_count() == 0
+
     def _update_metrics(self) -> None:
         self.metric_total.value = str(len(self.all_sessions))
+        self.metric_active.value = str(sum(1 for session in self.all_sessions if not session.is_archived))
+        self.metric_archived.value = str(sum(1 for session in self.all_sessions if session.is_archived))
         self.metric_filtered.value = str(len(self.filtered_sessions))
 
         selected_visible = [sid for sid in self.selected_ids if sid in self.session_lookup]
@@ -2824,23 +2950,32 @@ class JanitorDesktop:
         filtered_size = sum(item.size_bytes for item in self.filtered_sessions)
         self.metric_size.value = human_size(filtered_size)
         self.metric_roots.value = f"{self.scan_stats.existing_roots}/{self.scan_stats.scanned_roots}"
+        self._refresh_delete_button_state()
 
     def _render_sessions(self) -> None:
+        self.visible_session_cards = {}
+        self.visible_session_checkboxes = {}
         self.session_column.controls.clear()
 
         if not self.filtered_sessions:
+            empty_message = "No sessions matched current filters."
+            archive_scope = self._selected_archive_scope()
+            if archive_scope == ArchiveScope.ACTIVE:
+                empty_message = "No active sessions matched current filters."
+            elif archive_scope == ArchiveScope.ARCHIVED:
+                empty_message = "No archived sessions matched current filters."
             self.session_column.controls.append(
                 ft.Container(
                     padding=18,
                     border_radius=12,
                     bgcolor="#F5F8FA",
                     border=ft.border.all(1, "#D8E2EA"),
-                    content=ft.Text("No sessions matched current filters.", size=13, color="#51657B"),
+                    content=ft.Text(empty_message, size=13, color="#51657B"),
                 )
             )
             self.prev_page_button.disabled = True
             self.next_page_button.disabled = True
-            self.page_text.value = "Page 1/1"
+            self.page_text.value = "1/1 | 0"
             self._clear_detail()
             return
 
@@ -2864,14 +2999,39 @@ class JanitorDesktop:
         for session in self.filtered_sessions[start:end]:
             self.session_column.controls.append(self._build_session_card(session))
 
-        self.page_text.value = f"Page {self.current_page + 1}/{total_pages} - {total} sessions"
+        self.page_text.value = f"{self.current_page + 1}/{total_pages} | {total}"
         self.prev_page_button.disabled = self.current_page <= 0
         self.next_page_button.disabled = self.current_page >= (total_pages - 1)
 
-    def _build_session_card(self, session: SessionRecord) -> ft.Control:
+    def _session_card_palette(self, session: SessionRecord) -> tuple[str, str]:
         selected = session.id in self.selected_ids
-        bg = "#EAF6F1" if selected else "#FFFFFFF8"
-        border_color = "#9FCFB9" if selected else "#D8E2EB"
+        archived = session.is_archived
+        bg = "#EAF6F1" if selected else "#FFF8EE" if archived else "#FFFFFFF8"
+        border_color = "#9FCFB9" if selected else "#E7D1A8" if archived else "#D8E2EB"
+        return bg, border_color
+
+    def _refresh_visible_session_card(self, session_id: str) -> None:
+        session = self.session_lookup.get(session_id)
+        card = self.visible_session_cards.get(session_id)
+        if session is None or card is None:
+            return
+
+        bg, border_color = self._session_card_palette(session)
+        card.bgcolor = bg
+        card.border = ft.border.all(1, border_color)
+
+        checkbox = self.visible_session_checkboxes.get(session_id)
+        if checkbox is not None:
+            checkbox.value = session_id in self.selected_ids
+
+    def _refresh_visible_selection_state(self) -> None:
+        for session_id in list(self.visible_session_cards):
+            self._refresh_visible_session_card(session_id)
+
+    def _build_session_card(self, session: SessionRecord) -> ft.Control:
+        archived = session.is_archived
+        selected = session.id in self.selected_ids
+        bg, border_color = self._session_card_palette(session)
 
         chip_bg, chip_fg = _PROVIDER_ACCENT[session.provider]
         summary = self._session_list_summary(session)
@@ -2917,7 +3077,33 @@ class JanitorDesktop:
             on_change=lambda e, sid=session.id: self._on_toggle_selected(sid, bool(e.control.value)),
         )
 
-        return ft.Container(
+        badges: list[ft.Control] = [
+            ft.Container(
+                padding=ft.padding.symmetric(horizontal=10, vertical=5),
+                border_radius=999,
+                bgcolor=chip_bg,
+                content=ft.Text(_provider_label(session.provider), size=10, color=chip_fg, weight=ft.FontWeight.W_600),
+            )
+        ]
+        if archived:
+            badges.append(
+                ft.Container(
+                    padding=ft.padding.symmetric(horizontal=10, vertical=5),
+                    border_radius=999,
+                    bgcolor="#FFF0D8",
+                    content=ft.Text("archived", size=10, color="#8A5A14", weight=ft.FontWeight.W_600),
+                )
+            )
+
+        detail_trigger = ft.Container(
+            expand=True,
+            padding=ft.padding.symmetric(horizontal=2, vertical=2),
+            border_radius=10,
+            content=ft.Column([title, summary_text, path_text], spacing=4, expand=True),
+            on_click=lambda e, s=session: self._set_detail(s),
+        )
+
+        card = ft.Container(
             padding=10,
             border_radius=14,
             border=ft.border.all(1, border_color),
@@ -2932,20 +3118,17 @@ class JanitorDesktop:
             content=ft.Row(
                 [
                     checkbox,
-                    ft.Container(
-                        padding=ft.padding.symmetric(horizontal=10, vertical=5),
-                        border_radius=999,
-                        bgcolor=chip_bg,
-                        content=ft.Text(_provider_label(session.provider), size=10, color=chip_fg, weight=ft.FontWeight.W_600),
-                    ),
-                    ft.Column([title, summary_text, path_text], spacing=4, expand=True),
+                    ft.Row(badges, spacing=6, tight=True),
+                    detail_trigger,
                     right_column,
                 ],
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
-            on_click=lambda e, s=session: self._set_detail(s),
         )
+        self.visible_session_cards[session.id] = card
+        self.visible_session_checkboxes[session.id] = checkbox
+        return card
 
     def _preview_role_style(self, role: str) -> tuple[str, str, str]:
         normalized = (role or "").strip().lower()
@@ -3005,7 +3188,8 @@ class JanitorDesktop:
         self.current_detail_session_id = session.id
         self.detail_title.value = session.title
         self.detail_meta.value = (
-            f"{_provider_label(session.provider)} | {human_size(session.size_bytes)} | {format_datetime(session.modified_at)}"
+            f"{_provider_label(session.provider)} | {'archived' if session.is_archived else 'active'} | "
+            f"{human_size(session.size_bytes)} | {format_datetime(session.modified_at)}"
         )
         self.detail_stats.value = self._format_stats_line(stats)
         self.detail_summary.value = summary
@@ -3167,6 +3351,8 @@ class JanitorDesktop:
         self.after_date_picker.value = None
         self.limit_input.value = str(_PAGE_SIZE_DEFAULT)
         self.provider_select.value = _PROVIDER_ORDER[0].value
+        self.archive_scope = ArchiveScope.ACTIVE
+        self._refresh_archive_scope_controls()
         self.current_page = 0
         self._apply_filters()
 
@@ -3181,26 +3367,41 @@ class JanitorDesktop:
             self.selected_ids.add(session_id)
         else:
             self.selected_ids.discard(session_id)
+        self._refresh_visible_session_card(session_id)
         self._update_metrics()
         self.page.update()
 
     def _on_select_all(self, e: ft.ControlEvent) -> None:
         for session in self.all_sessions:
             self.selected_ids.add(session.id)
-        self._render_sessions()
+        self._refresh_visible_selection_state()
         self._update_metrics()
         self.page.update()
 
     def _on_select_all_filtered(self, e: ft.ControlEvent) -> None:
         for session in self.filtered_sessions:
             self.selected_ids.add(session.id)
-        self._render_sessions()
+        self._refresh_visible_selection_state()
         self._update_metrics()
         self.page.update()
 
+    def _on_exclude_archived_selection(self, e: ft.ControlEvent) -> None:
+        before_count = len(self.selected_ids)
+        self.selected_ids = {
+            sid for sid in self.selected_ids if sid in self.session_lookup and not self.session_lookup[sid].is_archived
+        }
+        removed_count = before_count - len(self.selected_ids)
+        self._refresh_visible_selection_state()
+        self._update_metrics()
+        self.page.update()
+        if removed_count:
+            self._show_snack(f"Excluded {removed_count} archived sessions from selection.")
+        else:
+            self._show_snack("No archived sessions were selected.")
+
     def _on_clear_selection(self, e: ft.ControlEvent) -> None:
         self.selected_ids.clear()
-        self._render_sessions()
+        self._refresh_visible_selection_state()
         self._update_metrics()
         self.page.update()
 
@@ -3225,60 +3426,74 @@ class JanitorDesktop:
     def _selected_sessions(self) -> list[SessionRecord]:
         return [self.session_lookup[sid] for sid in self.selected_ids if sid in self.session_lookup]
 
+    def _remove_deleted_sessions_from_state(self, deleted_sessions: list[SessionRecord]) -> bool:
+        deleted_ids = {session.id for session in deleted_sessions}
+        if not deleted_ids:
+            return False
+
+        removed_custom = False
+        for session_id in deleted_ids:
+            if self.custom_descriptions.pop(session_id, None) is not None:
+                removed_custom = True
+            self.session_summaries.pop(session_id, None)
+            self.session_previews.pop(session_id, None)
+            self.session_stats.pop(session_id, None)
+
+        self.all_sessions = [session for session in self.all_sessions if session.id not in deleted_ids]
+        self.session_lookup = {item.id: item for item in self.all_sessions}
+        self.selected_ids = {sid for sid in self.selected_ids if sid in self.session_lookup}
+
+        if self.current_detail_session_id in deleted_ids:
+            self._clear_detail()
+
+        self._apply_filters(update_page=False)
+        return removed_custom
+
     def _on_delete_request(self, e: ft.ControlEvent) -> None:
-        targets = self._selected_sessions()
-        if not targets:
+        selected_count = self._selected_session_count()
+        if selected_count == 0:
             self._show_snack("Select sessions first.", error=True)
             return
+        archived_count = self._selected_archived_count()
         _runtime_log(
-            f"delete:request selected={len(targets)} dry_run={bool(self.dry_run_switch.value)} purge={bool(self.purge_switch.value)}"
+            f"delete:request selected={selected_count} dry_run={bool(self.dry_run_switch.value)} purge={bool(self.purge_switch.value)}"
         )
 
         mode_text = "permanently delete" if self.purge_switch.value else "move to recycle bin"
         if self.dry_run_switch.value:
             confirm_text = (
-                f"Preview delete for {len(targets)} selected sessions. "
+                f"Preview delete for {selected_count} selected sessions. "
                 "Dry-run is ON, so no files will be deleted."
             )
         else:
-            confirm_text = f"Delete {len(targets)} selected sessions and {mode_text}?"
-
-        dialog = ft.AlertDialog(
-            modal=True,
-            title=ft.Text("Confirm Delete", font_family="Segoe UI", weight=ft.FontWeight.W_600),
-            content=ft.Text(
-                confirm_text,
-                size=13,
-            ),
-            actions=[
-                ft.TextButton(
-                    "Cancel",
-                    style=ft.ButtonStyle(
-                        color="#35516C",
-                        bgcolor=self.button_bg_text_soft,
-                        overlay_color=self.button_overlay_soft,
-                    ),
-                    on_click=lambda evt: self._close_dialog(dialog),
-                ),
-                ft.FilledButton(
-                    "Delete",
-                    style=ft.ButtonStyle(
-                        bgcolor=self.button_bg_warning,
-                        color="#FFFFFF",
-                        overlay_color=self.button_overlay_solid,
-                    ),
-                    on_click=lambda evt: self._confirm_delete(dialog, targets),
-                ),
-            ],
-            actions_alignment=ft.MainAxisAlignment.END,
-        )
+            confirm_text = f"Delete {selected_count} selected sessions and {mode_text}?"
+        if archived_count:
+            confirm_text = (
+                f"{confirm_text} This batch still includes {archived_count} archived session(s). "
+                "Use 'Exclude Archived' if you want to keep them out of deletion."
+            )
+        self.pending_delete_ids = tuple(sid for sid in self.selected_ids if sid in self.session_lookup)
+        self.delete_confirm_text.value = confirm_text
 
         try:
-            self.page.show_dialog(dialog)
+            self.page.show_dialog(self.delete_confirm_dialog)
         except Exception as exc:  # noqa: BLE001
             _runtime_log(f"delete_dialog:show_error {exc}")
             self._show_snack(f"Open confirm dialog failed: {exc}", error=True)
             return
+
+    def _on_delete_dialog_cancel(self, e: ft.ControlEvent) -> None:
+        self.pending_delete_ids = ()
+        self._close_dialog(self.delete_confirm_dialog)
+
+    def _on_delete_dialog_confirm(self, e: ft.ControlEvent) -> None:
+        targets = [self.session_lookup[sid] for sid in self.pending_delete_ids if sid in self.session_lookup]
+        self.pending_delete_ids = ()
+        if not targets:
+            self._close_dialog(self.delete_confirm_dialog)
+            self._show_snack("Selected sessions are no longer available. Please scan again.", error=True)
+            return
+        self._confirm_delete(self.delete_confirm_dialog, targets)
 
     def _close_dialog(self, dialog: ft.AlertDialog) -> None:
         try:
@@ -3289,57 +3504,67 @@ class JanitorDesktop:
 
     def _confirm_delete(self, dialog: ft.AlertDialog, targets: list[SessionRecord]) -> None:
         self._close_dialog(dialog)
+        purge = bool(self.purge_switch.value)
+        dry_run = bool(self.dry_run_switch.value)
         _runtime_log(
-            f"delete:confirm selected={len(targets)} dry_run={bool(self.dry_run_switch.value)} purge={bool(self.purge_switch.value)}"
+            f"delete:confirm selected={len(targets)} dry_run={dry_run} purge={purge}"
         )
-
         self._toggle_loading(True, "Deleting sessions...")
+
+        self.page.run_task(self._delete_selected_async, list(targets), purge, dry_run)
+
+    async def _delete_selected_async(self, targets: list[SessionRecord], purge: bool, dry_run: bool) -> None:
+        snack_message: str | None = None
+        snack_error = False
+
         try:
-            outcome = delete_sessions(
+            outcome = await asyncio.to_thread(
+                delete_sessions,
                 targets,
-                purge=bool(self.purge_switch.value),
-                dry_run=bool(self.dry_run_switch.value),
+                purge=purge,
+                dry_run=dry_run,
             )
-            append_delete_log(
+            await asyncio.to_thread(
+                append_delete_log,
                 log_path(self.config),
                 targets,
                 outcome,
-                purge=bool(self.purge_switch.value),
-                dry_run=bool(self.dry_run_switch.value),
+                purge=purge,
+                dry_run=dry_run,
             )
 
             deleted_count = len(outcome.deleted)
             failed_count = len(outcome.failed)
-            if self.dry_run_switch.value:
-                self._show_snack(
-                    f"Dry-run completed: matched {deleted_count} sessions. No files were deleted."
-                )
-            elif failed_count == 0:
-                self._show_snack(f"Delete successful: deleted {deleted_count} sessions.")
-            else:
-                self._show_snack(
-                    f"Delete completed: deleted {deleted_count}, failed {failed_count}.",
-                    error=True,
-                )
 
-            if not self.dry_run_switch.value:
-                removed_custom = False
-                for deleted_session in outcome.deleted:
-                    if self.custom_descriptions.pop(deleted_session.id, None) is not None:
-                        removed_custom = True
+            if dry_run:
+                snack_message = f"Dry-run completed: matched {deleted_count} sessions. No files were deleted."
+                self.status_text.value = f"Dry-run checked {deleted_count} sessions"
+                self._update_metrics()
+            else:
+                removed_custom = self._remove_deleted_sessions_from_state(outcome.deleted)
                 if removed_custom:
                     try:
-                        self._save_custom_descriptions()
+                        await asyncio.to_thread(self._save_custom_descriptions)
                     except Exception as exc:  # noqa: BLE001
                         self._show_snack(f"Description save failed: {exc}", error=True)
 
-                self.selected_ids.clear()
-                self.page.run_task(self._scan_on_demand)
-            else:
-                self._update_metrics()
-                self.page.update()
+                now_label = datetime.now().strftime("%Y-%m-%d %H:%M")
+                if failed_count == 0:
+                    snack_message = f"Delete successful: deleted {deleted_count} sessions."
+                    self.status_text.value = f"Deleted at {now_label} | removed {deleted_count}"
+                else:
+                    snack_message = f"Delete completed: deleted {deleted_count}, failed {failed_count}."
+                    snack_error = True
+                    self.status_text.value = f"Deleted at {now_label} | removed {deleted_count} failed {failed_count}"
+        except Exception as exc:  # noqa: BLE001
+            _runtime_log(f"delete:error {exc}")
+            snack_message = f"Delete failed: {exc}"
+            snack_error = True
         finally:
             self._toggle_loading(False)
+
+        if snack_message:
+            self._show_snack(snack_message, error=snack_error)
 
 
 

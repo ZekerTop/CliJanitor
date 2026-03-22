@@ -2,9 +2,9 @@
 
 <img width="128" src="https://github.com/ZekerTop/CliJanitor/blob/main/assets/clijanitor.ico">
 
-# CliJanitor (v1.0.0)
+# CliJanitor (v1.1.0)
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](#)
+[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](#)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Source%20Run-0078D4)](#)
 [![UI](https://img.shields.io/badge/UI-Flet-0A7EA4)](https://flet.dev/)
@@ -34,6 +34,7 @@ AI CLI 工具会长期积累大量本地会话文件。`CliJanitor` 用于：
 - 统一扫描 `Claude Code` / `Codex` / `Gemini` 会话。
 - 按 provider、关键词、日期、大小快速过滤。
 - 在 GUI 中预览会话并编辑简介。
+- 识别 Codex 已归档会话，在界面中单独区分，并支持一键从删除选择中排除。
 - 批量安全删除（默认回收站）。
 
 ## 核心特性
@@ -56,6 +57,9 @@ AI CLI 工具会长期积累大量本地会话文件。`CliJanitor` 用于：
   - `Dry-run` 开启时不会真实删除（即便同时开启永久删除）。
 - 详情面板能力：
   - 预览会话、编辑简介、打开源文件。
+- Codex 归档识别：
+  - 扫描 `~/.codex/archived_sessions`，在列表和详情中标记已归档状态，并提供 `Active` / `Archived` / `All` 视图切换。
+  - `Exclude Archived` 可在删除前一键把已归档会话从当前选择中移除。
 - 统计单位清晰：
   - `User turns`、`Input tokens`、`Output tokens`。
 
@@ -82,7 +86,7 @@ clijanitor gui
 
 - 顶部：`Scan` 按钮（带查询图标）和加载遮罩。
 - 左侧：过滤条件和删除模式。
-- 中间：分页会话列表与批量选择。
+- 中间：分页会话列表、`Active` / `Archived` / `All` 视图切换，以及批量选择。
 - 右侧：详情、简介编辑、预览、打开源文件。
 
 ### Conversation Preview 规则

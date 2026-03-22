@@ -2,9 +2,9 @@
 
 <img width="128" src="https://github.com/ZekerTop/CliJanitor/blob/main/assets/clijanitor.ico">
 
-# CliJanitor (v1.0.0)
+# CliJanitor (v1.1.0)
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](#)
+[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](#)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Source%20Run-0078D4)](#)
 [![UI](https://img.shields.io/badge/UI-Flet-0A7EA4)](https://flet.dev/)
@@ -35,6 +35,7 @@ AI CLI tools can generate many local session files over time. `CliJanitor` helps
 - Scan sessions from `Claude Code` / `Codex` / `Gemini`.
 - Filter by provider, keyword, date, and size.
 - Preview sessions and edit descriptions in GUI.
+- Detect Codex archived sessions, separate them in the UI, and exclude them from delete batches with one click.
 - Batch delete safely (recycle bin by default).
 
 ## Key Features
@@ -57,6 +58,9 @@ AI CLI tools can generate many local session files over time. `CliJanitor` helps
   - when `Dry-run` is on, no actual deletion happens (even if permanent delete is enabled).
 - Detail panel:
   - preview conversation, edit/save description, open session source file.
+- Codex archive awareness:
+  - scans `~/.codex/archived_sessions`, marks archived items in list/detail views, and supports `Active` / `Archived` / `All` scopes.
+  - `Exclude Archived` removes archived sessions from the current selection before delete.
 - Explicit stats units:
   - `User turns`, `Input tokens`, `Output tokens`.
 
@@ -83,7 +87,7 @@ clijanitor gui
 
 - Top: `Scan` button (with query icon) and loading overlay.
 - Left: filters and delete mode.
-- Middle: paginated session list and selection actions.
+- Middle: paginated session list, `Active` / `Archived` / `All` scope switch, and selection actions.
 - Right: detail panel, description edit, preview, open source file.
 
 ### Conversation Preview Behavior
@@ -179,7 +183,7 @@ Get-Item release\CliJanitor\CliJanitor.exe | Select-Object Name,Length,LastWrite
 
 - Folder: `release/CliJanitor/`
 - Executable: `release/CliJanitor/CliJanitor.exe`
-- Current version: `v1.0.0`
+- Current version: `v1.1.0`
 
 ## FAQ
 

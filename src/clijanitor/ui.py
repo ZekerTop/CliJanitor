@@ -39,6 +39,10 @@ def _provider_label(raw: str) -> str:
     return raw.replace("_", " ")
 
 
+def _session_state_label(session: SessionRecord) -> str:
+    return "archived" if session.is_archived else "active"
+
+
 def print_banner() -> None:
     brand = Text("CliJanitor", style="title")
     subtitle = Text("Minimal AI CLI Session Cleaner", style="muted")
@@ -72,6 +76,7 @@ def print_sessions_table(sessions: list[SessionRecord], limit: int = 200) -> Non
     table = Table(box=box.SIMPLE_HEAVY, header_style="header", show_lines=False)
     table.add_column("ID", style="accent", no_wrap=True)
     table.add_column("Provider", style="title", no_wrap=True)
+    table.add_column("State", no_wrap=True)
     table.add_column("Title")
     table.add_column("Size", justify="right", no_wrap=True)
     table.add_column("Modified", no_wrap=True)
@@ -81,6 +86,7 @@ def print_sessions_table(sessions: list[SessionRecord], limit: int = 200) -> Non
         table.add_row(
             session.id[:10],
             _provider_label(session.provider.value),
+            _session_state_label(session),
             shorten_middle(session.title, 34),
             human_size(session.size_bytes),
             format_datetime(session.modified_at),
@@ -97,6 +103,7 @@ def print_session_detail(session: SessionRecord) -> None:
     info = Table.grid(padding=(0, 2))
     info.add_row("[label]ID[/label]", session.id)
     info.add_row("[label]Provider[/label]", _provider_label(session.provider.value))
+    info.add_row("[label]State[/label]", _session_state_label(session))
     info.add_row("[label]Title[/label]", session.title)
     info.add_row("[label]Size[/label]", human_size(session.size_bytes))
     info.add_row("[label]Modified[/label]", format_datetime(session.modified_at))
